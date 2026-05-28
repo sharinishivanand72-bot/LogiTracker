@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="LogiTrack — Real-time logistics dashboard with live fleet tracking on OpenStreetMap, Edmonds-Karp max-flow optimization, and Spring Boot backend.">
+  <title>LogiTrack — Real-Time Logistics Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📦</text></svg>">
+
+  <!-- Leaflet.js — Open Source Map Library (no API key required) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <!-- SockJS + STOMP — WebSocket Client -->
+  <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+</head>
+<body>
+
+  <!-- Canvas Tooltip -->
+  <div class="canvas-tooltip" id="canvasTooltip"></div>
+
+  <!-- Mobile Overlay -->
+  <div class="overlay" id="overlay"></div>
+
+  <!-- Mobile Header -->
+  <div class="mobile-header">
+    <button class="menu-toggle" id="menuToggle" aria-label="Toggle menu">☰</button>
+    <span style="margin-left:12px; font-weight:700; font-size:0.9rem;">📦 LogiTrack</span>
+  </div>
+
+  <div class="app-layout">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-logo">
+          <div class="logo-icon">📦</div>
+          <div>
+            <h1>LogiTrack</h1>
+            <div class="subtitle">Supply Chain Dashboard</div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <a href="#overview" class="nav-item active" data-section="overview" id="nav-overview">
+          <span class="nav-icon">📊</span> Overview
+        </a>
+        <a href="#fleet" class="nav-item" data-section="fleet" id="nav-fleet">
+          <span class="nav-icon">🚛</span> Fleet Tracking
+        </a>
+        <a href="#livemap" class="nav-item" data-section="livemap" id="nav-livemap">
+          <span class="nav-icon">🗺️</span> Live Map
+        </a>
+        <a href="#inventory" class="nav-item" data-section="inventory" id="nav-inventory">
+          <span class="nav-icon">📋</span> Inventory
+        </a>
+        <a href="#network" class="nav-item" data-section="network" id="nav-network">
+          <span class="nav-icon">🔀</span> Flow Network
+        </a>
+        <a href="#simulation" class="nav-item" data-section="simulation" id="nav-simulation">
+          <span class="nav-icon">⚡</span> Max-Flow Simulation
+        </a>
+        <a href="#dbms" class="nav-item" data-section="dbms" id="nav-dbms">
+          <span class="nav-icon">🗄️</span> DBMS Panel
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <p><span class="status-dot" id="wsStatusDot"></span><span id="wsStatusText">Connecting...</span></p>
+        <p style="margin-top:4px; font-size:0.7rem;">Spring Boot • Real-Time</p>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+
+      <!-- ===== OVERVIEW ===== -->
+      <section class="section active" id="section-overview">
+        <div class="page-header">
+          <h2>Dashboard Overview</h2>
+          <p>Real-time logistics and supply chain metrics powered by Spring Boot</p>
+        </div>
+
+        <div class="stats-row" id="statsRow">
+          <!-- Rendered by JS -->
+        </div>
+
+        <!-- Fleet summary -->
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:24px;">
+          <div class="card">
+            <div class="card-header">
+              <h3>🚛 Fleet Status</h3>
+            </div>
+            <div class="card-body" id="overviewFleet">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>📦 Warehouse Capacity</h3>
+            </div>
+            <div class="card-body" id="overviewInventory">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== FLEET ===== -->
+      <section class="section" id="section-fleet">
+        <div class="page-header">
+          <h2>Fleet Tracking</h2>
+          <p>Monitor vehicle locations, load status, and delivery progress</p>
+        </div>
+        <div class="fleet-grid" id="fleetGrid">
+          <!-- Rendered by JS -->
+        </div>
+      </section>
+
+      <!-- ===== LIVE MAP ===== -->
+      <section class="section" id="section-livemap">
+        <div class="page-header">
+          <h2>Live Fleet Map</h2>
+          <p>Real-time vehicle tracking on OpenStreetMap with route visualization</p>
+        </div>
+        <div class="map-wrapper">
+          <div id="liveMap" class="live-map"></div>
+          <div class="map-info-panel" id="mapInfoPanel">
+            <h4>🚛 Fleet Status</h4>
+            <div id="mapFleetList">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+        </div>
+        <div class="map-legend">
+          <div class="legend-item"><div class="legend-dot warehouse"></div> Warehouse</div>
+          <div class="legend-item"><div class="legend-dot hub"></div> Hub / In Transit</div>
+          <div class="legend-item"><div class="legend-dot retailer"></div> Retailer / Idle</div>
+          <div class="legend-item" style="margin-left:auto; color:var(--text-muted); font-style:italic;">Positions update every 3s via WebSocket</div>
+        </div>
+      </section>
+
+      <!-- ===== INVENTORY ===== -->
+      <section class="section" id="section-inventory">
+        <div class="page-header">
+          <h2>Inventory Management</h2>
+          <p>Track SKU quantities and warehouse distribution</p>
+        </div>
+        <div class="inventory-grid">
+          <div class="card">
+            <div class="card-header">
+              <h3>📋 Inventory Items</h3>
+            </div>
+            <div class="card-body inventory-table-container">
+              <table class="inventory-table" id="inventoryTable">
+                <!-- Rendered by JS -->
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>📊 Aggregated by Warehouse</h3>
+            </div>
+            <div class="card-body">
+              <div class="chart-container" id="warehouseChart">
+                <!-- Rendered by JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== NETWORK ===== -->
+      <section class="section" id="section-network">
+        <div class="page-header">
+          <h2>Flow Network Graph</h2>
+          <p>Interactive visualization of the supply chain network topology</p>
+        </div>
+        
+        <div class="network-layout-grid">
+          <!-- Left: Graph -->
+          <div class="network-graph-column">
+            <div class="network-container">
+              <canvas id="networkCanvas" width="900" height="500"></canvas>
+              <div class="network-legend">
+                <div class="legend-item"><div class="legend-dot warehouse"></div> Warehouse</div>
+                <div class="legend-item"><div class="legend-dot hub"></div> Hub</div>
+                <div class="legend-item"><div class="legend-dot retailer"></div> Retailer</div>
+                <div class="legend-item" style="margin-left:auto; color:var(--text-muted); font-style:italic;">Drag nodes to rearrange. Hover for details.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Controls -->
+          <div class="network-controls-column">
+            <div class="card glass-card">
+              <div class="card-header">
+                <h3>🎮 Network Interactive Controls</h3>
+              </div>
+              <div class="card-body">
+                <!-- Toggle Flow Visualization -->
+                <div class="toggle-group" style="margin-bottom: 20px;">
+                  <label class="switch-label" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                    <input type="checkbox" id="toggleNetworkFlow" style="width: 18px; height: 18px; cursor: pointer;">
+                    <span style="font-weight: 600; color: var(--text-primary);">Visualize Max-Flow Path</span>
+                  </label>
+                  <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">Highlight calculated flow routes and bottleneck channels.</p>
+                </div>
+
+                <!-- Simulation Settings (visible/enabled when toggle checked) -->
+                <div id="networkFlowControls" style="display: none; border-top: 1px dashed var(--border-subtle); padding-top: var(--space-md); margin-top: var(--space-md);">
+                  <div class="select-group">
+                    <label for="netSourceSelect">Source Node</label>
+                    <select id="netSourceSelect" style="background: var(--bg-primary); border: 1px solid var(--border-subtle); color: var(--text-primary); padding: 8px; width: 100%; border-radius: 6px;"></select>
+                  </div>
+                  <div class="select-group" style="margin-top: 12px;">
+                    <label for="netSinkSelect">Sink Node</label>
+                    <select id="netSinkSelect" style="background: var(--bg-primary); border: 1px solid var(--border-subtle); color: var(--text-primary); padding: 8px; width: 100%; border-radius: 6px;"></select>
+                  </div>
+                  <div class="slider-group" style="margin-top: 16px;">
+                    <div class="slider-header" style="display: flex; justify-content: space-between;">
+                      <span class="slider-label">Congestion Factor</span>
+                      <span class="slider-value" id="netSliderValue" style="color: var(--hub); font-weight: 700;">1.00</span>
+                    </div>
+                    <input type="range" id="netCongestionSlider" min="0" max="1" step="0.05" value="1" style="width: 100%;">
+                  </div>
+
+                  <div class="flow-metrics" style="margin-top: 20px; background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; border: 1px solid var(--border-subtle);">
+                    <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Active Flow Status</div>
+                    <div id="netFlowValue" style="font-size: 1.5rem; font-weight: 800; color: var(--status-active); margin-top: 4px;">—</div>
+                    <div id="netFlowUtilization" style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">—</div>
+                  </div>
+                </div>
+
+                <div style="margin-top: var(--space-lg); display: flex; gap: 12px;">
+                  <button class="btn-run" onclick="resetNodeCoordinates()" style="margin-top: 0; background: var(--border-subtle); color: var(--text-primary); border: 1px solid var(--border-subtle); flex: 1;">Reset Layout</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top:24px;">
+          <div class="card">
+            <div class="card-header">
+              <h3>🔗 Network Edges</h3>
+            </div>
+            <div class="card-body" id="edgeInfoPanel">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SIMULATION ===== -->
+      <section class="section" id="section-simulation">
+        <div class="page-header">
+          <h2>Max-Flow Simulation</h2>
+          <p>Run the Edmonds-Karp algorithm and simulate congestion constraints</p>
+        </div>
+        <div class="simulation-grid">
+          <!-- Controls -->
+          <div class="sim-control-card">
+            <h4>⚙️ Simulation Controls</h4>
+
+            <div class="select-group">
+              <label for="sourceSelect">Source Node</label>
+              <select id="sourceSelect"></select>
+            </div>
+            <div class="select-group">
+              <label for="sinkSelect">Sink Node</label>
+              <select id="sinkSelect"></select>
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-header">
+                <span class="slider-label">Network Congestion Factor</span>
+                <span class="slider-value" id="sliderValue">1.00</span>
+              </div>
+              <input type="range" id="congestionSlider" min="0" max="1" step="0.05" value="1">
+            </div>
+
+            <button class="btn-run" id="runSimBtn">
+              ▶ Run Max-Flow Simulation
+            </button>
+          </div>
+
+          <!-- Results -->
+          <div>
+            <div class="result-card highlight" id="resultInitial">
+              <div class="result-label">Initial Max Flow</div>
+              <div class="result-value" id="resultInitialValue">—</div>
+              <div style="margin-top:8px;">
+                <div class="result-label" style="margin-bottom:4px;">Augmenting Paths</div>
+                <ul class="paths-list" id="pathsInitial"></ul>
+              </div>
+            </div>
+
+            <div class="result-card" id="resultAfter" style="display:none;">
+              <div class="result-label">After Congestion Constraint</div>
+              <div class="result-value decreased" id="resultAfterValue">—</div>
+              <div class="result-change down" id="resultChangeTag" style="display:none;"></div>
+              <div style="margin-top:8px;">
+                <div class="result-label" style="margin-bottom:4px;">Augmenting Paths</div>
+                <ul class="paths-list" id="pathsAfter"></ul>
+              </div>
+            </div>
+
+            <!-- Saturated Links Bottleneck Analysis -->
+            <div class="bottleneck-analysis-card" id="bottleneckAnalysisPanel" style="display:none;">
+              <div class="bottleneck-analysis-title">🚨 Supply Chain Bottleneck Analysis</div>
+              <div class="bottleneck-analysis-list" id="bottleneckAnalysisList">
+                <!-- Loaded dynamically by JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== DBMS PANEL ===== -->
+      <section class="section" id="section-dbms">
+        <div class="page-header">
+          <h2>DBMS Panel</h2>
+          <p>Manage products, view trigger logs, and execute stored procedures with transactional controls</p>
+        </div>
+
+        <div class="dbms-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px;">
+          <!-- Left side: Products CRUD and Inventory Management -->
+          <div class="dbms-left-column">
+            <!-- Products CRUD -->
+            <div class="card">
+              <div class="card-header">
+                <h3>🏷️ Products (Items Master)</h3>
+              </div>
+              <div class="card-body">
+                <form id="productForm" class="dbms-form" onsubmit="event.preventDefault(); addProduct();" style="display: flex; flex-direction: column; gap: 12px;">
+                  <div class="form-row" style="display: flex; gap: 12px; align-items: flex-end;">
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px; flex: 1;">
+                      <label for="prodSku" style="font-size: 0.75rem; color: var(--text-muted);">SKU</label>
+                      <input type="text" id="prodSku" required placeholder="e.g. ELEC-103" style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100%;">
+                    </div>
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px; flex: 2;">
+                      <label for="prodName" style="font-size: 0.75rem; color: var(--text-muted);">Product Name</label>
+                      <input type="text" id="prodName" required placeholder="e.g. Mechanical Keyboard" style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100%;">
+                    </div>
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px; flex: 1;">
+                      <label for="prodPrice" style="font-size: 0.75rem; color: var(--text-muted);">Price (₹)</label>
+                      <input type="number" id="prodPrice" required min="0" step="0.01" placeholder="e.g. 5000" style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100%;">
+                    </div>
+                    <button type="submit" class="btn-primary dbms-submit-btn" style="height: 36px; border: none; background: var(--primary); color: white; padding: 0 16px; border-radius: 6px; font-weight: 600; cursor: pointer;">Add</button>
+                  </div>
+                </form>
+
+                <div class="table-container" style="max-height: 220px; overflow-y: auto; margin-top: 16px; border: 1px solid var(--border-color); border-radius: 6px;">
+                  <table class="inventory-table" id="dbmsItemsTable" style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                      <tr style="background: var(--bg-input); font-size: 0.75rem; border-bottom: 1px solid var(--border-color);">
+                        <th style="padding: 8px; text-align: left;">SKU</th>
+                        <th style="padding: 8px; text-align: left;">Product Name</th>
+                        <th style="padding: 8px; text-align: left;">Price</th>
+                        <th style="padding: 8px; text-align: center;">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="dbmsItemsBody" style="font-size: 0.8rem;">
+                      <!-- Rendered by JS -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Inventory Stocking CRUD -->
+            <div class="card" style="margin-top: 24px;">
+              <div class="card-header">
+                <h3>🏭 Warehouse Stocking (Inventory CRUD)</h3>
+              </div>
+              <div class="card-body">
+                <form id="inventoryForm" class="dbms-form" onsubmit="event.preventDefault(); addInventoryItem();" style="display: flex; flex-direction: column; gap: 12px;">
+                  <div class="form-row" style="display: flex; gap: 12px; align-items: flex-end;">
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px; flex: 1.5;">
+                      <label for="invSkuSelect" style="font-size: 0.75rem; color: var(--text-muted);">Select SKU</label>
+                      <select id="invSkuSelect" required style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100%;"></select>
+                    </div>
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px; flex: 1.5;">
+                      <label for="invLocSelect" style="font-size: 0.75rem; color: var(--text-muted);">Warehouse</label>
+                      <select id="invLocSelect" required style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100%;"></select>
+                    </div>
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px; flex: 1;">
+                      <label for="invQty" style="font-size: 0.75rem; color: var(--text-muted);">Quantity</label>
+                      <input type="number" id="invQty" required min="1" placeholder="e.g. 250" style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100%;">
+                    </div>
+                    <button type="submit" class="btn-primary dbms-submit-btn" style="height: 36px; border: none; background: var(--primary); color: white; padding: 0 16px; border-radius: 6px; font-weight: 600; cursor: pointer;">Add</button>
+                  </div>
+                </form>
+
+                <div class="table-container" style="max-height: 220px; overflow-y: auto; margin-top: 16px; border: 1px solid var(--border-color); border-radius: 6px;">
+                  <table class="inventory-table" id="dbmsInvTable" style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                      <tr style="background: var(--bg-input); font-size: 0.75rem; border-bottom: 1px solid var(--border-color);">
+                        <th style="padding: 8px; text-align: left;">SKU</th>
+                        <th style="padding: 8px; text-align: left;">Location</th>
+                        <th style="padding: 8px; text-align: left;">Quantity</th>
+                        <th style="padding: 8px; text-align: center;">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="dbmsInvBody" style="font-size: 0.8rem;">
+                      <!-- Rendered by JS -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right side: Audit logs (Triggers) and Stored Procedures -->
+          <div class="dbms-right-column">
+            <!-- Database Triggers -->
+            <div class="card">
+              <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <h3>🔔 Real-Time Fleet Audit Log</h3>
+                <span class="badge badge-trigger" style="background: rgba(16, 185, 129, 0.1); color: #10b981; font-size: 0.65rem; padding: 2px 8px; border-radius: 9999px; border: 1px solid rgba(16, 185, 129, 0.2);">Trigger: trg_fleet_audit</span>
+              </div>
+              <div class="card-body">
+                <p class="section-desc" style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Automatically logs changes to the fleet loads and status values.</p>
+                <div class="log-viewer" id="triggerLogViewer" style="background: #090d16; border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; height: 220px; overflow-y: auto; font-family: monospace; font-size: 0.75rem; line-height: 1.5; color: #a1a1aa;">
+                  <!-- Loaded by JS -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Stored Procedures -->
+            <div class="card" style="margin-top: 24px;">
+              <div class="card-header">
+                <h3>⚙️ Stored Procedures & Canned Transactions</h3>
+              </div>
+              <div class="card-body">
+                <!-- Stored Procedure 1: Replenish -->
+                <div class="proc-section">
+                  <h4 style="font-size:0.9rem; font-weight:600; color:var(--text-primary); margin-bottom: 4px;">Procedure: replenish_low_stock (Uses Cursors)</h4>
+                  <p class="section-desc" style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Iterates row-by-row using a cursor to replenish stock for items below a threshold.</p>
+                  <div class="form-row inline-row" style="display:flex; gap:16px; align-items:flex-end;">
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px;">
+                      <label for="procThreshold" style="font-size: 0.75rem; color: var(--text-muted);">Threshold Qty</label>
+                      <input type="number" id="procThreshold" value="250" min="1" style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100px;">
+                    </div>
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px;">
+                      <label for="procReorder" style="font-size: 0.75rem; color: var(--text-muted);">Reorder Qty</label>
+                      <input type="number" id="procReorder" value="300" min="1" style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100px;">
+                    </div>
+                    <button class="btn-run" style="height:36px; border:none; background:var(--primary); color:white; padding:0 16px; border-radius:6px; font-weight:600; cursor:pointer;" onclick="runReplenishProc()">Run Procedure</button>
+                  </div>
+                  <div class="proc-result" id="replenishResult" style="margin-top:12px; font-size:0.8rem; font-weight:500;"></div>
+                </div>
+
+                <hr class="card-divider" style="margin:20px 0; border:none; border-top:1px solid var(--border-color);">
+
+                <!-- Stored Procedure 2: Shipment Transaction -->
+                <div class="proc-section" style="margin-top:16px;">
+                  <h4 style="font-size:0.9rem; font-weight:600; color:var(--text-primary); margin-bottom: 4px;">Transaction: process_shipment_transaction</h4>
+                  <p class="section-desc" style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Deducts inventory and loads a truck inside an atomic transaction with exceptions.</p>
+                  <div class="form-row inline-row" style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;">
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px;">
+                      <label for="txTruck" style="font-size: 0.75rem; color: var(--text-muted);">Truck</label>
+                      <select id="txTruck" required style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 90px;"></select>
+                    </div>
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px;">
+                      <label for="txSku" style="font-size: 0.75rem; color: var(--text-muted);">SKU</label>
+                      <select id="txSku" required style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100px;"></select>
+                    </div>
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px;">
+                      <label for="txWarehouse" style="font-size: 0.75rem; color: var(--text-muted);">From Wh</label>
+                      <select id="txWarehouse" required style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 100px;"></select>
+                    </div>
+                    <div class="input-group" style="display: flex; flex-direction: column; gap: 4px;">
+                      <label for="txQty" style="font-size: 0.75rem; color: var(--text-muted);">Qty</label>
+                      <input type="number" id="txQty" value="50" min="1" style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; color: var(--text-primary); font-size: 0.8rem; width: 60px;">
+                    </div>
+                    <button class="btn-run" style="height:36px; border:none; background:var(--primary); color:white; padding:0 16px; border-radius:6px; font-weight:600; cursor:pointer;" onclick="runShipmentTx()">Process Tx</button>
+                  </div>
+                  <div class="proc-result" id="shipmentTxResult" style="margin-top:12px; font-size:0.8rem; font-weight:500;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
